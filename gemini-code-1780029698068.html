@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Climate Tipping Points — Interactive 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Press+Start+2P&family=Abril+Fatface&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --red:    #e8210a;
+      --neon:   #00ff88;
+      --bg:     #080808;
+      --border: rgba(255,255,255,0.07);
+      --text:   #ececec;
+      --dim:    #888;
+      --panel-bg: rgba(6,6,6,0.96);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Space Mono', monospace;
+      user-select: none;
+      cursor: none;
+    }
+
+    canvas { position: fixed; top: 0; left: 0; z-index: 1; display: block; }
+
+    /* Grain */
+    #grain {
+      position: fixed;
+      top: -50%; left: -50%;
+      width: 200%; height: 200%;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E");
+      opacity: 0.025;
+      pointer-events: none;
+      z-index: 2;
+      animation: grain-drift 8s steps(2) infinite;
+    }
+    @keyframes grain-drift {
+      0%,100% { transform: translate(0,0); }
+      10%      { transform: translate(-2%,-3%); }
+      20%      { transform: translate(-4%, 2%); }
+      30%      { transform: translate(2%,-4%); }
+      40%      { transform: translate(-2%, 6%); }
+      50%      { transform: translate(-4%, 3%); }
+      60%      { transform: translate(4%, 2%); }
+      70%      { transform: translate(-3%,-5%); }
+      80%      { transform: translate(3%, 4%); }
+      90%      { transform: translate(-4%, 1%); }
+    }
+
+    /* Custom cursor */
+    #cursor {
+      position: fixed;
+      width: 10px; height: 10px;
+      background: var(--red);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate(-50%,-50%);
+      transition: background 0.2s, transform 0.08s;
+      mix-blend-mode: difference;
+    }
+    body.hovering #cursor {
+      background: var(--neon);
+      transform: translate(-50%,-50%) scale(1.6);
+    }
+
+    /* Header */
+    #header {
+      position: fixed; top: 0; left: 0; right: 0;
+      padding: 22px 32px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      z-index: 10; pointer-events: none;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(to bottom, rgba(8,8,8,0.9) 0%, transparent 100%);
+    }
+    #title-block {}
+    #title-block .label {
+      font-family: 'Abril Fatface', serif;
+      font-size: 0.55rem;
+      letter-spacing: 0.3em;
+      color: var(--neon);
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    #title-block h1 {
+      font-family: 'Press Start 2P', system-ui;
+      font-size: 1.1rem;
+      letter-spacing: 0.02em;
+      color: var(--text);
+      line-height: 1.4;
+    }
+    #title-block .sub {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.55rem;
+      letter-spacing: 0.18em;
+      color: #333;
+      margin-top: 8px;
+      text-transform: uppercase;
+    }
+    #temp-block { text-align: right; }
+    #temp-block .lbl {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.52rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #333;
+      margin-bottom: 8px;
+    }
+    #temp-block .val {
+      font-family: 'Press Start 2P', system-ui;
+      font-size: 1.6rem;
+      color: var(--red);
+      line-height: 1;
+    }
+
+    /* Hint */
+    #hint {
+      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.52rem; letter-spacing: 0.28em; text-transform: uppercase;
+      color: #2a2a2a; z-index: 10; pointer-events: none; white-space: nowrap;
+      border-top: 1px solid #151515;
+      padding-top: 10px;
+    }
+
+    /* Info panel */
+    #info-panel {
+      position: fixed; right: -460px; top: 50%; transform: translateY(-50%);
+      width: 420px; max-height: 84vh; overflow-y: auto;
+      background: var(--panel-bg);
+      border: 1px solid #1a1a1a;
+      border-left: 3px solid var(--red);
+      padding: 28px 26px 24px;
+      z-index: 20;
+      transition: right 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+      scrollbar-width: none;
+    }
+    #info-panel::-webkit-scrollbar { display: none; }
+    #info-panel.open { right: 20px; }
+
+    /* Close btn */
+    .close-btn {
+      position: absolute; top: 16px; right: 16px;
+      background: transparent;
+      border: 1px solid #222;
+      color: #444;
+      width: 28px; height: 28px;
+      cursor: pointer; font-size: 16px;
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: all;
+      transition: border-color 0.2s, color 0.2s;
+      font-family: 'Space Mono', monospace;
+      line-height: 1;
+    }
+    .close-btn:hover { border-color: var(--red); color: var(--red); }
+
+    /* Panel internals */
+    .p-eyebrow {
+      font-family: 'Abril Fatface', serif;
+      font-size: 0.52rem; letter-spacing: 0.3em; text-transform: uppercase;
+      color: var(--neon); margin-bottom: 12px;
+    }
+    .p-name {
+      font-family: 'Press Start 2P', system-ui;
+      font-size: 1.2rem;
+      color: var(--text); margin-bottom: 14px; line-height: 1.4;
+      padding-right: 36px;
+    }
+    .p-thresh {
+      display: inline-block;
+      background: rgba(232,33,10,0.08);
+      border: 1px solid rgba(232,33,10,0.3);
+      color: var(--red);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.6rem; padding: 4px 12px;
+      margin-bottom: 20px; letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .divider { height: 1px; background: #141414; margin: 14px 0; }
+    .sec-label {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.5rem; letter-spacing: 0.28em; text-transform: uppercase;
+      color: #333; margin-bottom: 8px;
+    }
+    .sec-body {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.72rem; line-height: 1.75;
+      color: #777; font-weight: 400;
+    }
+
+    /* Cascade items */
+    .cascade-item {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 7px 0;
+      border-bottom: 1px solid #0e0e0e;
+    }
+    .cascade-item:last-child { border-bottom: none; }
+    .cascade-dot {
+      width: 4px; height: 4px; border-radius: 50%;
+      background: var(--neon); flex-shrink: 0; margin-top: 8px;
+    }
+    .cascade-text {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.68rem; color: #666; line-height: 1.6;
+    }
+
+    /* Science box */
+    .sci-box {
+      background: rgba(0,255,136,0.03);
+      border: 1px solid rgba(0,255,136,0.1);
+      padding: 14px 16px; margin-top: 16px;
+    }
+    .sci-box .slbl {
+      font-family: 'Abril Fatface', serif;
+      font-size: 0.5rem; letter-spacing: 0.25em; text-transform: uppercase;
+      color: rgba(0,255,136,0.4); margin-bottom: 7px;
+    }
+    .sci-box .sbdy {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.68rem; color: rgba(0,255,136,0.55); line-height: 1.7;
+    }
+
+    /* Tooltip */
+    #tooltip {
+      position: fixed;
+      background: var(--bg);
+      border: 1px solid #222;
+      border-left: 2px solid var(--red);
+      padding: 5px 12px;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.62rem; letter-spacing: 0.1em;
+      color: var(--text);
+      pointer-events: none; display: none; z-index: 30;
+      white-space: nowrap; text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+
+<div id="cursor"></div>
+<div id="grain"></div>
+
+<div id="header">
+  <div id="title-block">
+    <div class="label">Interactive 3D</div>
+    <h1>Climate Tipping Points</h1>
+    <div class="sub">Science 10 · Yassine</div>
+  </div>
+  <div id="temp-block">
+    <div class="lbl">Current warming</div>
+    <div class="val">+1.1°C</div>
+  </div>
+</div>
+
+<div id="info-panel">
+  <button class="close-btn" id="close-btn">×</button>
+  <div class="p-eyebrow">Tipping Point</div>
+  <div class="p-name" id="p-name"></div>
+  <div class="p-thresh" id="p-thresh"></div>
+  <div class="sec-label">What is it?</div>
+  <div class="sec-body" id="p-what"></div>
+  <div class="divider"></div>
+  <div class="sec-label">If crossed...</div>
+  <div class="sec-body" id="p-if"></div>
+  <div class="divider"></div>
+  <div class="sec-label">Chain reaction — triggers</div>
+  <div id="p-cascade"></div>
+  <div class="sci-box">
+    <div class="slbl">Science connection</div>
+    <div class="sbdy" id="p-sci"></div>
+  </div>
+</div>
+
+<div id="hint">Drag to rotate &nbsp;·&nbsp; Click a marker to explore</div>
+<div id="tooltip"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ─── DATA ──────────────────────────────────────────────────────────────────
+const TP = [
+  {
+    id: 'arctic', name: 'Arctic Sea Ice', lat: 80, lon: 10,
+    thresh: 'Triggered at ~1.5°C',
+    what: 'Sea ice is white. It reflects roughly 85% of incoming sunlight back into outer space. How about the water below? It absorbs around 94% of that sunlight. Every time Arctic ice melts, the result replaces what was lost with something capable of absorbing heat rather than reflecting it. The melting process speeds up. More ocean surface exposed. Increased heat absorption. Repeat the process endlessly.',
+    ifc: 'No turning point possible. For the first time in 3 million years, an ice-free Arctic summer may become a reality. Not in the distant future but in this generation according to scientists. Once the self-sustaining cycle gains momentum, it will feed on itself.',
+    cascade: ['Melt rate at Greenland reaches incredible heights', 'Freshwater flow causes major changes in Atlantic currents', 'Methane emissions begin from permafrost in Siberia & Canada'],
+    sci: 'This is a classic positive feedback loop. We studied one during the class, and here it is, a real-life example. A change creates a response, which strengthens the original trigger. Albedo figures are no mere numbers; they are responsible for the much higher Arctic warming rate than anywhere else.',
+    links: ['greenland', 'amoc']
+  },
+  {
+    id: 'greenland', name: 'Greenland Ice Sheet', lat: 72, lon: -42,
+    thresh: 'Triggered at ~1.5°C',
+    what: "Greenland is holding about 7 metres of sea level rise hostage in frozen form. It's been losing ice every single year since the 1990s. What makes this one especially dangerous is that as the ice melts, the surface drops to lower, warmer elevations which speeds up the melt which drops the surface further. It feeds itself.",
+    ifc: "Every coastal city on Earth changes permanently. Vancouver, New York, Tokyo, London all partially underwater, not in a disaster movie way, but in a slow, irreversible, generations-long way. There's no engineering solution big enough to stop 7 metres of sea level rise.",
+    cascade: ['6-7 metres of eventual sea level rise, locking in centuries of flooding', 'Freshwater input shuts down the Atlantic current', 'Weather patterns across the entire Northern Hemisphere shift'],
+    sci: "The same albedo effect from the Arctic unit applies here, combined with thermal energy and elevation as the surface lowers into warmer air, it melts faster. That's three Grade 10 concepts stacked into one feedback loop.",
+    links: ['amoc']
+  },
+  {
+    id: 'amazon', name: 'Amazon Rainforest', lat: -5, lon: -60,
+    thresh: 'Triggered at ~3-4°C',
+    what: "Many view the Amazon rainforest as being under attack from climate change. What they don't realize is that the forest is not only a casualty but a contributor too. This is due to the fact that the Amazon generates its own rain. How? The rain falls from the trees, which drink the water, and then release moisture. The forest stops making rain. Then more trees die. Then more rain stops.",
+    ifc: "The largest tropical rainforest on Earth converts to dry savannah. About 150-200 billion tonnes of stored carbon get released into the atmosphere roughly a decade's worth of all human emissions dumped at once. Every other tipping point on this map gets hit at the same time.",
+    cascade: ['Catastrophic CO\u2082 release accelerates global warming across the board', "Roughly 10% of Earth's total biodiversity gone", 'South American rainfall collapses affecting agriculture for hundreds of millions of people'],
+    sci: 'The Amazon is a living carbon sink a direct application of the carbon cycle and photosynthesis from class. It also connects to ecosystem energy flow: when the producers collapse, everything built on top of them collapses too.',
+    links: []
+  },
+  {
+    id: 'wais', name: 'West Antarctic Ice Sheet', lat: -78, lon: -105,
+    thresh: 'May already be crossed',
+    what: 'Typically, ice sheets reside upon land above sea level. However, this particular one is different. It sits atop bedrock that lies beneath sea level, which gives access to the warmer ocean currents to enter the area and begin melting the sheet from beneath. There is no coastline to block this process from happening.',
+    ifc: "There's a good chance that this one has already been crossed. If that's the case, then it's only a matter of time before 3-5 meters worth of sea level increase comes about. These are changes that won't be making headlines due to their gradual nature; however, they are irreversible.",
+    cascade: ['3-5 meters of guaranteed sea level increase over the centuries to come', 'Furthers destabilization of Greenland Ice Sheet', 'Changes to global ocean circulation impacting global weather'],
+    sci: 'Heat transfer and convection currents in the oceans will cause this phenomenon to occur. The warming waters are less dense and thus rise up and move around the sheet. This involves thermodynamics and fluid mechanics concepts taught in Grade 10.',
+    links: ['greenland']
+  },
+  {
+    id: 'amoc', name: 'Ocean Currents in the Atlantic Ocean', lat: 52, lon: -30,
+    thresh: 'Weakening now',
+    what: "The Atlantic Ocean harbors a huge conveyer belt that transports warm surface water to the north, from where it cools down, becomes salty, sinks, and moves southwards again. This ocean current dictates weather conditions across entire continents and is responsible for why Western Europe is so warm, what happens during monsoon in Africa/South Asia, and more. And it's already weakening. It weakened once before 12,000 years ago and Europe became 10\u00b0C colder in less than a decade.",
+    ifc: 'Temperatures could drop by 5-10 degrees in Europe while other places are heating up. Levels of the ocean on the US East Coast would rise by an additional metre. Climate in areas with monsoons (on which billions of people rely for food and freshwater) would change unpredictably.',
+    cascade: ['Temperature drops 5-10\u00b0C in Europe in decades', 'Less rainfall in the Amazon, risking rainforest collapse', 'Disruption of monsoon systems in Africa and South Asia'],
+    sci: 'AMOC works via thermohaline circulation (water movement due to differences in temperature and salt content affecting density). Thermohaline circulation, density, and convection currents are Grade 10 science curriculum topics.',
+    links: ['amazon']
+  }
+];
+
+const idToIdx = {};
+TP.forEach((t, i) => idToIdx[t.id] = i);
+
+// ─── SCENE ─────────────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 500);
+camera.position.set(0, 0, 3.2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x080808, 1);
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.minDistance = 1.9;
+controls.maxDistance = 7;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.28;
+
+// ─── STARS ─────────────────────────────────────────────────────────────────
+const sgeo = new THREE.BufferGeometry();
+const sv = [];
+for (let i = 0; i < 14000; i++) {
+  sv.push((Math.random()-.5)*300, (Math.random()-.5)*300, (Math.random()-.5)*300);
+}
+sgeo.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3));
+// Two layers: dim tiny + occasional brighter
+scene.add(new THREE.Points(sgeo, new THREE.PointsMaterial({ color: 0x666666, size: 0.055, transparent: true, opacity: 0.6 })));
+
+// ─── EARTH ─────────────────────────────────────────────────────────────────
+const earthMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 96, 96),
+  new THREE.MeshPhongMaterial({ color: 0x1a3a5c, specular: 0x0a1a2a, shininess: 8 })
+);
+scene.add(earthMesh);
+
+// Load texture
+new THREE.TextureLoader().load(
+  'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg',
+  tex => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    earthMesh.material = new THREE.MeshPhongMaterial({ map: tex, specular: 0x050d1a, shininess: 6 });
+  }
+);
+
+// Atmosphere glow — matches --red at the edge
+scene.add(new THREE.Mesh(
+  new THREE.SphereGeometry(1.075, 64, 64),
+  new THREE.ShaderMaterial({
+    vertexShader: `
+      varying vec3 vN;
+      void main() {
+        vN = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vN;
+      void main() {
+        float intensity = pow(0.58 - dot(vN, vec3(0.0, 0.0, 1.0)), 4.2);
+        gl_FragColor = vec4(0.91, 0.13, 0.04, 1.0) * intensity * 0.45
+                     + vec4(0.05, 0.15, 0.4, 1.0) * intensity * 0.55;
+      }
+    `,
+    blending: THREE.AdditiveBlending,
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false
+  })
+));
+
+// Second, subtler outer haze
+scene.add(new THREE.Mesh(
+  new THREE.SphereGeometry(1.18, 64, 64),
+  new THREE.ShaderMaterial({
+    vertexShader: `
+      varying vec3 vN;
+      void main() {
+        vN = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vN;
+      void main() {
+        float i = pow(0.52 - dot(vN, vec3(0.0, 0.0, 1.0)), 5.5);
+        gl_FragColor = vec4(0.15, 0.35, 0.8, 1.0) * i * 0.18;
+      }
+    `,
+    blending: THREE.AdditiveBlending,
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false
+  })
+));
+
+// ─── LIGHTS ────────────────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x111827, 1.8));
+const sun = new THREE.DirectionalLight(0xfff8f0, 2.2);
+sun.position.set(5, 3, 5);
+scene.add(sun);
+// Subtle fill from opposite side
+const fill = new THREE.DirectionalLight(0x0a1a40, 0.6);
+fill.position.set(-4, -1, -3);
+scene.add(fill);
+
+// ─── HELPERS ───────────────────────────────────────────────────────────────
+function ll2v3(lat, lon, r = 1.0) {
+  const phi   = (90 - lat) * Math.PI / 180;
+  const theta = (lon + 180) * Math.PI / 180;
+  return new THREE.Vector3(
+    -r * Math.sin(phi) * Math.cos(theta),
+     r * Math.cos(phi),
+     r * Math.sin(phi) * Math.sin(theta)
+  );
+}
+
+// ─── HOTSPOTS ──────────────────────────────────────────────────────────────
+const hotspots = [];
+const clickTargets = [];
+
+TP.forEach((tp, i) => {
+  const pos = ll2v3(tp.lat, tp.lon, 1.02);
+
+  // Invisible click zone
+  const ch = new THREE.Mesh(
+    new THREE.SphereGeometry(0.052, 12, 12),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  ch.position.copy(pos);
+  ch.userData.index = i;
+  scene.add(ch);
+  clickTargets.push(ch);
+
+  // Outer pulsing ring
+  const outer = new THREE.Mesh(
+    new THREE.SphereGeometry(0.032, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0xe8210a, transparent: true, opacity: 0.5 })
+  );
+  outer.position.copy(pos);
+  scene.add(outer);
+
+  // Middle ring
+  const mid = new THREE.Mesh(
+    new THREE.SphereGeometry(0.016, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff5533, transparent: true, opacity: 0.75 })
+  );
+  mid.position.copy(pos);
+  scene.add(mid);
+
+  // Bright white core
+  const inner = new THREE.Mesh(
+    new THREE.SphereGeometry(0.007, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  inner.position.copy(pos);
+  scene.add(inner);
+
+  hotspots.push({ outer, mid, inner, pos, phase: i * 1.13 });
+});
+
+// ─── CASCADE LINES ─────────────────────────────────────────────────────────
+let arcLines = [];
+
+function clearArcs() {
+  arcLines.forEach(l => scene.remove(l));
+  arcLines = [];
+}
+
+function drawArcs(idx) {
+  clearArcs();
+  const from = hotspots[idx].pos;
+  TP[idx].links.forEach(lid => {
+    const tidx = idToIdx[lid];
+    if (tidx === undefined) return;
+    const to = hotspots[tidx].pos;
+    const pts = [];
+    for (let j = 0; j <= 50; j++) {
+      pts.push(from.clone().lerp(to, j / 50).normalize().multiplyScalar(1.06));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(100));
+
+    // Outer glow line
+    const glowLine = new THREE.Line(geo, new THREE.LineBasicMaterial({
+      color: 0xe8210a, transparent: true, opacity: 0.18
+    }));
+    // Core line
+    const coreLine = new THREE.Line(geo.clone(), new THREE.LineBasicMaterial({
+      color: 0xff6644, transparent: true, opacity: 0.65
+    }));
+    scene.add(glowLine);
+    scene.add(coreLine);
+    arcLines.push(glowLine, coreLine);
+  });
+}
+
+// ─── PANEL ─────────────────────────────────────────────────────────────────
+function openPanel(idx) {
+  const tp = TP[idx];
+  document.getElementById('p-name').textContent = tp.name;
+  document.getElementById('p-thresh').textContent = tp.thresh;
+  document.getElementById('p-what').textContent = tp.what;
+  document.getElementById('p-if').textContent = tp.ifc;
+  document.getElementById('p-sci').textContent = tp.sci;
+  document.getElementById('p-cascade').innerHTML = tp.cascade.map(c =>
+    `<div class="cascade-item"><div class="cascade-dot"></div><div class="cascade-text">${c}</div></div>`
+  ).join('');
+  document.getElementById('info-panel').classList.add('open');
+  controls.autoRotate = false;
+  drawArcs(idx);
+}
+
+document.getElementById('close-btn').addEventListener('click', () => {
+  document.getElementById('info-panel').classList.remove('open');
+  controls.autoRotate = true;
+  clearArcs();
+});
+
+// ─── RAYCASTER ─────────────────────────────────────────────────────────────
+const rc    = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const tip   = document.getElementById('tooltip');
+let hovered = -1;
+
+window.addEventListener('mousemove', e => {
+  // Cursor
+  const curEl = document.getElementById('cursor');
+  curEl.style.left = e.clientX + 'px';
+  curEl.style.top  = e.clientY + 'px';
+
+  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  rc.setFromCamera(mouse, camera);
+  const hits = rc.intersectObjects(clickTargets);
+  if (hits.length) {
+    hovered = hits[0].object.userData.index;
+    tip.style.cssText = `display:block;left:${e.clientX + 18}px;top:${e.clientY - 10}px`;
+    tip.textContent   = TP[hovered].name;
+    document.body.classList.add('hovering');
+  } else {
+    hovered = -1;
+    tip.style.display = 'none';
+    document.body.classList.remove('hovering');
+  }
+});
+
+window.addEventListener('click', () => { if (hovered >= 0) openPanel(hovered); });
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ─── ANIMATE ───────────────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+(function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  hotspots.forEach(h => {
+    // Outer pulse: slower, more deliberate
+    const pulse = 0.45 + 0.55 * Math.abs(Math.sin(t * 1.6 + h.phase));
+    h.outer.material.opacity = pulse * 0.7;
+    h.outer.scale.setScalar(1 + 0.7 * Math.abs(Math.sin(t * 1.3 + h.phase)));
+    // Mid ring secondary pulse
+    const pulse2 = 0.6 + 0.4 * Math.abs(Math.sin(t * 2.1 + h.phase + 0.8));
+    h.mid.material.opacity = pulse2 * 0.6;
+  });
+
+  controls.update();
+  renderer.render(scene, camera);
+})();
+</script>
+</body>
+</html>
